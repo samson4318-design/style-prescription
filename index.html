@@ -318,6 +318,35 @@ ul.tips li::before{content:'';position:absolute;left:2px;top:8px;width:6px;heigh
 @media (prefers-reduced-motion:reduce){
   *{animation:none !important;transition:none !important}
 }
+
+/* ───── selfie camera modal (getUserMedia · 정면 셀카) ───── */
+.cam-modal{position:fixed;inset:0;z-index:100;display:none;background:#0b0a09;color:var(--cream);overflow:hidden;-webkit-user-select:none;user-select:none}
+.cam-modal.open{display:block}
+.cam-modal [hidden]{display:none !important}
+.cam-stage{position:absolute;inset:0;overflow:hidden}
+.cam-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;transform:none}
+.cam-modal.selfie .cam-video{transform:scaleX(-1)}
+.cam-shade{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse 46% 32% at 50% 42%,rgba(8,7,6,0) 60%,rgba(8,7,6,.6) 100%)}
+.cam-guide{position:absolute;inset:0;z-index:1;pointer-events:none}
+.cam-oval{position:absolute;left:50%;top:42%;width:min(64vw,300px);height:min(84vw,390px);transform:translate(-50%,-50%);border-radius:50%;border:1.5px dashed rgba(230,192,132,.85);box-shadow:0 0 0 1px rgba(0,0,0,.22),inset 0 0 46px rgba(196,148,86,.1)}
+.cam-flash{position:absolute;inset:0;z-index:2;background:#fff;opacity:0;pointer-events:none}
+.cam-flash.fire{animation:camflash .3s ease-out}
+@keyframes camflash{0%{opacity:.9}100%{opacity:0}}
+.cam-top{position:absolute;top:0;left:0;right:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
+.cam-icon{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:rgba(23,21,18,.62);border:1px solid rgba(244,238,224,.18);color:var(--cream);font-size:19px;line-height:1;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.cam-icon:active{background:rgba(244,238,224,.16)}
+.cam-icon[disabled]{opacity:.45}
+.cam-hint{flex:1;min-width:0;text-align:center;font-size:12.5px;font-weight:700;color:var(--cream);line-height:1.35;padding:7px 12px;border-radius:999px;background:rgba(23,21,18,.52);text-shadow:0 1px 6px rgba(0,0,0,.6)}
+.cam-loading{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(11,10,9,.72);color:var(--muted);font-size:12.5px;font-weight:700;text-align:center;padding:24px}
+.cam-error{position:absolute;left:50%;top:50%;z-index:4;width:min(86vw,360px);transform:translate(-50%,-50%);text-align:center;background:linear-gradient(180deg,#26211b,#1b1814);border:1px solid var(--line);border-radius:20px;padding:20px 18px;box-shadow:var(--shadow)}
+.cam-error b{display:block;font-family:var(--serif);font-size:19px;color:var(--cream);margin-bottom:8px}
+.cam-error p{margin:0 0 14px;font-size:13px;color:var(--muted);line-height:1.6}
+.cam-error .btn+.btn{margin-top:8px}
+.cam-bottom{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;align-items:center;justify-content:center;padding:18px 20px calc(24px + env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(8,7,6,0) 0%,rgba(8,7,6,.66) 62%)}
+.cam-shutter{width:78px;height:78px;border-radius:50%;background:radial-gradient(circle at 50% 45%,#fff 0 56%,#EDE4D3 57% 100%);border:4px solid rgba(244,238,224,.9);box-shadow:0 0 0 4px rgba(23,21,18,.35),0 12px 28px -10px rgba(0,0,0,.7);transition:transform .1s}
+.cam-shutter:active{transform:scale(.93)}
+.cam-shutter[disabled]{opacity:.45;transform:none}
+#camModal.open ~ #toast{bottom:calc(150px + env(safe-area-inset-bottom))}
 </style>
 <!-- AI 모드 전환: 실제 서버(server/server.mjs)에 연결하려면 head 끝(style 끝)에 window.STYLE_PRESCRIPTION_API_URL = https://내-서버-주소; 한 줄을 스크립트 태그로 추가하세요. 그대로 두면 데모 모드(외부 요청 없음)로 동작합니다. -->
 <!-- AI 모드 연결 (2026-12-26 · Vertex AI 전환 후): Cloud Run style-prescription-api -->
@@ -451,6 +480,31 @@ ul.tips li::before{content:'';position:absolute;left:2px;top:8px;width:6px;heigh
       <p class="source-note" id="historyNote"></p>
     </section>
   </main>
+</div>
+
+<!-- 정면 셀카 카메라 모달 (getUserMedia · 인페이지 전체화면) -->
+<div class="cam-modal" id="camModal" role="dialog" aria-modal="true" aria-label="셀카 카메라" aria-hidden="true">
+  <div class="cam-stage">
+    <video id="camVideo" class="cam-video" autoplay playsinline muted webkit-playsinline></video>
+    <div class="cam-shade" aria-hidden="true"></div>
+    <div class="cam-guide" aria-hidden="true"><div class="cam-oval"></div></div>
+    <div class="cam-flash" id="camFlash" aria-hidden="true"></div>
+    <div class="cam-top">
+      <button type="button" class="cam-icon" id="camClose" aria-label="카메라 닫기">✕</button>
+      <span class="cam-hint" id="camHint">정면 셀카 · 얼굴을 타원 안에 맞춰 주세요</span>
+      <button type="button" class="cam-icon" id="camSwitch" aria-label="전면·후면 카메라 전환">⇄</button>
+    </div>
+    <div class="cam-loading" id="camLoading"><div class="spin"></div><span>카메라를 준비하고 있어요…</span></div>
+    <div class="cam-error" id="camError" hidden>
+      <b id="camErrorTitle">카메라를 열지 못했어요</b>
+      <p id="camErrorMsg">잠시 후 다시 시도하거나 기본 카메라/파일로 사진을 올려 주세요.</p>
+      <button type="button" class="btn primary" id="camFallbackBtn">기본 카메라/파일로 열기</button>
+      <button type="button" class="btn ghost" id="camErrorClose">닫기</button>
+    </div>
+    <div class="cam-bottom">
+      <button type="button" class="cam-shutter" id="camShutter" aria-label="사진 촬영" disabled></button>
+    </div>
+  </div>
 </div>
 
 <div class="modal-root" id="modalRoot" role="dialog" aria-modal="true"></div>
@@ -1224,6 +1278,152 @@ function normalizeAnalysis(raw) {
     go('photo');
   }
 
+  /* ───────── selfie camera modal (getUserMedia · 정면 셀카) ───────── */
+  // 인페이지 전체화면 카메라 모달. 정면(facingMode:'user')으로 열고, 정면일 때는 미리보기를
+  // 좌우 반전(scaleX(-1))하고 저장되는 사진도 같은 방향으로 반전한다. 닫기·촬영·오류·pagehide
+  // 어느 경우에도 MediaStream 트랙을 모두 stop() 해 카메라 표시(불)가 꺼지게 유지한다.
+  const cam = { stream: null, facing: 'user', open: false, reqId: 0 };
+
+  function camSupported() {
+    return !!(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function');
+  }
+  function stopSelfieStream() {
+    const s = cam.stream;
+    cam.stream = null;
+    if (s && typeof s.getTracks === 'function') {
+      s.getTracks().forEach(function (track) { try { if (track) track.stop(); } catch (e) {} });
+    }
+    const video = $('#camVideo');
+    if (video) { try { if (video.srcObject) video.srcObject = null; } catch (e) {} }
+  }
+  function fallbackToNativeCamera(msg) {
+    if (msg) toast(msg);
+    const inp = $('#fileCamera');
+    if (inp) { try { inp.value = ''; inp.click(); } catch (e) {} }
+  }
+  function selfieErrorMessage(err) {
+    const name = String((err && err.name) || '');
+    if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
+      return { title: '카메라 권한이 필요해요', msg: '브라우저 주소창 옆의 카메라 권한을 "허용"으로 바꾼 뒤 다시 시도해 주세요. 지금은 기본 카메라/파일로 여는 방법을 쓸 수 있어요.' };
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
+      return { title: '카메라를 찾지 못했어요', msg: '이 기기에 쓸 수 있는 카메라가 없어요. 기본 카메라/파일 선택으로 사진을 올려 주세요.' };
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') {
+      return { title: '카메라를 켜지 못했어요', msg: '다른 앱이 카메라를 쓰고 있는지 확인한 뒤 다시 시도해 주세요. 기본 카메라/파일 선택도 쓸 수 있어요.' };
+    }
+    if (name === 'NotSupportedError' || name === 'TypeError') {
+      return { title: '지금은 카메라를 열 수 없어요', msg: '브라우저·앱 설정에서 카메라 사용이 막혀 있을 수 있어요. 기본 카메라/파일로 사진을 올려 주세요.' };
+    }
+    return { title: '카메라를 열지 못했어요', msg: '잠시 후 다시 시도하거나 기본 카메라/파일로 사진을 올려 주세요.' };
+  }
+  function showCamError(err) {
+    const info = selfieErrorMessage(err);
+    const box = $('#camError'); if (!box) return;
+    const t = $('#camErrorTitle'), m = $('#camErrorMsg');
+    if (t) t.textContent = info.title;
+    if (m) m.textContent = info.msg;
+    box.hidden = false;
+    const ld = $('#camLoading'); if (ld) ld.hidden = true;
+    const sh = $('#camShutter'); if (sh) sh.disabled = true;
+    const sw = $('#camSwitch'); if (sw) sw.disabled = true;
+  }
+  function hideCamError() {
+    const box = $('#camError'); if (box) box.hidden = true;
+    const sw = $('#camSwitch'); if (sw) sw.disabled = false;
+  }
+  async function startSelfieStream(facing) {
+    const seq = ++cam.reqId;
+    stopSelfieStream();
+    const modal = $('#camModal'), video = $('#camVideo');
+    const loading = $('#camLoading'), shutter = $('#camShutter'), hint = $('#camHint');
+    hideCamError();
+    cam.facing = facing === 'environment' ? 'environment' : 'user';
+    if (modal) modal.classList.toggle('selfie', cam.facing === 'user');
+    if (hint) hint.textContent = cam.facing === 'user' ? '정면 셀카 · 얼굴을 타원 안에 맞춰 주세요' : '후면 카메라 · 찍을 대상을 화면에 맞춰 주세요';
+    if (loading) loading.hidden = false;
+    if (shutter) shutter.disabled = true;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: cam.facing }, width: { ideal: 1080 }, height: { ideal: 1440 } },
+        audio: false
+      });
+      if (seq !== cam.reqId || !cam.open) {   // 그 사이 닫혔거나 새 요청이 들어옴 → 이 스트림은 즉시 끈다
+        stream.getTracks().forEach(function (track) { try { track.stop(); } catch (e) {} });
+        return false;
+      }
+      cam.stream = stream;
+      if (video) {
+        video.srcObject = stream;
+        try { const p = video.play(); if (p && typeof p.catch === 'function') p.catch(function () {}); } catch (e) {}
+      }
+      if (loading) loading.hidden = true;
+      if (shutter) shutter.disabled = false;
+      return true;
+    } catch (err) {
+      if (seq !== cam.reqId || !cam.open) return false;
+      showCamError(err);
+      return false;
+    }
+  }
+  function openSelfieCamera() {
+    if (!camSupported()) {
+      fallbackToNativeCamera('이 브라우저에서는 실시간 셀카 화면을 열 수 없어 기본 카메라로 열게요');
+      return;
+    }
+    const modal = $('#camModal');
+    if (!modal) { fallbackToNativeCamera(''); return; }
+    cam.open = true;
+    modal.classList.add('open');
+    modal.setAttribute('aria-hidden', 'false');
+    startSelfieStream('user');   // 항상 정면(셀카)으로 시작
+  }
+  function closeSelfieCamera() {
+    cam.reqId++;                 // 진행 중인 getUserMedia 응답은 무시하고
+    cam.open = false;
+    stopSelfieStream();          // 모든 트랙을 stop() 해 카메라를 끈다
+    const modal = $('#camModal');
+    if (modal) { modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true'); }
+    hideCamError();
+    const loading = $('#camLoading'); if (loading) loading.hidden = true;
+    const shutter = $('#camShutter'); if (shutter) shutter.disabled = true;
+  }
+  function toggleSelfieFacing() {
+    if (!cam.open) return;
+    const prev = cam.facing;
+    const next = prev === 'user' ? 'environment' : 'user';
+    startSelfieStream(next).then(function (ok) {
+      if (!cam.open) return;
+      if (ok) { toast(next === 'user' ? '정면(셀카) 카메라로 전환했어요' : '후면 카메라로 전환했어요'); return; }
+      toast(next === 'environment' ? '후면 카메라를 열지 못해 정면 카메라로 돌아왔어요' : '정면 카메라를 열지 못해 후면 카메라로 돌아왔어요');
+      startSelfieStream(prev);
+    });
+  }
+  async function captureSelfie() {
+    if (!cam.open) return;
+    const video = $('#camVideo');
+    if (!video || !video.videoWidth || !video.videoHeight) { toast('카메라 화면이 아직 준비되지 않았어요. 잠시 후 다시 눌러 주세요'); return; }
+    const w = video.videoWidth, h = video.videoHeight;
+    const selfie = cam.facing === 'user';
+    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#141210'; ctx.fillRect(0, 0, w, h);
+    if (selfie) { ctx.translate(w, 0); ctx.scale(-1, 1); }   // 정면 모드: 미리보기(scaleX(-1))와 똑같이 좌우 반전해 저장
+    ctx.drawImage(video, 0, 0, w, h);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const flash = $('#camFlash');
+    if (flash) { flash.classList.remove('fire'); void flash.offsetWidth; flash.classList.add('fire'); }
+    let blob = null;
+    try { blob = await canvasToBlob(canvas, 'image/jpeg', 0.92); } catch (e) { blob = null; }
+    if (!blob) { toast('사진을 만들지 못했어요. 다시 한번 찍어 주세요'); return; }
+    const name = 'selfie_' + Date.now() + '.jpg';
+    let file = blob;
+    try { file = new File([blob], name, { type: 'image/jpeg' }); }
+    catch (e) { try { Object.defineProperty(blob, 'name', { value: name }); file = blob; } catch (e2) {} }
+    closeSelfieCamera();       // 촬영 완료 → 스트림 트랙을 모두 stop
+    handlePhotoFile(file);     // 기존 사진 처리(미리보기·분석) 흐름으로 그대로 연결
+  }
+
   /* ───────── photo screen ───────── */
   function syncPhotoUI() {
     const ph = state.photo;
@@ -1244,9 +1444,22 @@ function normalizeAnalysis(raw) {
       ? (ph.isSample ? '샘플 사진으로 체험 — 데모 결과가 만들어져요' : '내 사진으로 무료 처방전 받기')
       : '텍스트 처방전 무료 · 성별·방향·예산에 맞춰 만들어요';
   }
+  /** 빈 MIME(일부 안드로이드 웹뷰·카메라 캡처)도 안전하게 이미지로 받아들이는 검사. */
+  function isLikelyImageFile(file) {
+    if (!file) return false;
+    const type = String(file.type || '').trim().toLowerCase();
+    const name = String(file.name || '').trim().toLowerCase();
+    const imageExt = /\.(jpe?g|jfif|png|webp|gif|bmp|heic|heif|avif)$/.test(name);
+    if (type) {
+      if (/^image\//.test(type)) return true;
+      return type === 'application/octet-stream' && imageExt;
+    }
+    if (name) return imageExt || !/\.[a-z0-9]{1,5}$/.test(name);   // 확장자가 없으면 읽어 보고 판단
+    return true;
+  }
   async function handlePhotoFile(file) {
     if (!file) return;
-    if (!/^image\//.test(file.type || '')) { toast('사진 파일만 올릴 수 있어요'); return; }
+    if (!isLikelyImageFile(file)) { toast('사진 파일만 올릴 수 있어요'); return; }
     if (file.size > 15 * 1024 * 1024) { toast('15MB 이하의 사진을 골라 주세요'); return; }
     try {
       const raw = await readFileAsDataURL(file);
@@ -2106,6 +2319,7 @@ function normalizeAnalysis(raw) {
   });
 
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && cam.open) { closeSelfieCamera(); return; }
     if (e.key === 'Escape' && isModalOpen() && $('#modalRoot').dataset.lock !== '1') closeModal();
   });
 
@@ -2116,7 +2330,12 @@ function normalizeAnalysis(raw) {
     $('#btnToPhoto').addEventListener('click', onToPhoto);
 
     $('#btnPickGallery').addEventListener('click', function () { $('#fileGallery').click(); });
-    $('#btnPickCamera').addEventListener('click', function () { $('#fileCamera').click(); });
+    $('#btnPickCamera').addEventListener('click', openSelfieCamera);
+    $('#camClose').addEventListener('click', closeSelfieCamera);
+    $('#camSwitch').addEventListener('click', toggleSelfieFacing);
+    $('#camShutter').addEventListener('click', captureSelfie);
+    $('#camFallbackBtn').addEventListener('click', function () { closeSelfieCamera(); fallbackToNativeCamera('기본 카메라/파일로 여는 중이에요'); });
+    $('#camErrorClose').addEventListener('click', closeSelfieCamera);
     $('#btnSample').addEventListener('click', useSamplePhoto);
     $('#fileGallery').addEventListener('change', function (e) { handlePhotoFile(e.target.files && e.target.files[0]); e.target.value = ''; });
     $('#fileCamera').addEventListener('change', function (e) { handlePhotoFile(e.target.files && e.target.files[0]); e.target.value = ''; });
@@ -2128,6 +2347,15 @@ function normalizeAnalysis(raw) {
     const frame = $('#photoFrame');
     frame.addEventListener('dragover', function (e) { e.preventDefault(); });
     frame.addEventListener('drop', function (e) { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (f) handlePhotoFile(f); });
+
+    // 페이지를 떠날 때(pagehide)·화면이 가려질 때 카메라 MediaStream 을 반드시 끈다
+    window.addEventListener('pagehide', stopSelfieStream);
+    document.addEventListener('visibilitychange', function () {
+      if (!cam.open) return;
+      if (document.hidden) { stopSelfieStream(); return; }
+      const err = $('#camError');
+      if (!cam.stream && (!err || err.hidden)) startSelfieStream(cam.facing);
+    });
   }
 
   /* ───────── init ───────── */
@@ -2155,7 +2383,7 @@ function normalizeAnalysis(raw) {
   else init();
 
   // 테스트/디버그용 최소 노출
-  window.__SP__ = { state: state, go: go, back: back };
+  window.__SP__ = { state: state, go: go, back: back, cam: cam, openSelfieCamera: openSelfieCamera, closeSelfieCamera: closeSelfieCamera, captureSelfie: captureSelfie, startSelfieStream: startSelfieStream };
 })();
 
 </script>
