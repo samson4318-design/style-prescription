@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#171512">
 <meta name="color-scheme" content="dark">
 <meta name="description" content="스타일 처방전 — 사진 한 장으로 헤어·코디 분석과 AI 바뀐 모습 3가지 스타일을 받아보세요.">
-<title>스타일 처방전 — MVP 프로토타입 (데모)</title>
+<title>스타일 처방전 — AI 헤어·코디 이미지 컨설팅</title>
 <style>
 :root{
   --bg:#171512; --bg2:#1d1a16; --card:#221e19; --card2:#2a241d; --card3:#322a21;
@@ -1190,10 +1190,10 @@ function normalizeAnalysis(raw) {
       styles: numeric.map(i => Object.assign({ index: i }, cur.analysis.styles[i])),
       hairOption: kind === 'hair' ? { index: hairIdx || 0, name: cur.analysis.hairOptions[hairIdx || 0] || '' } : undefined
     };
-    const data = await apiFetchJson('/api/transform', body, 150000);
+    const data = await apiFetchJson('/api/transform', body, 250000); // 서버 재시도(429 대기) 예산 240s 보다 길게
     const imgs = Array.isArray(data.images) ? data.images : [];
     if (!imgs.length) throw new Error('이미지를 받지 못했어요. 잠시 후 다시 시도해 주세요.');
-    return imgs.map((im, k) => {
+    const items = imgs.map((im, k) => {
       const key = im.key || (kind === 'hair' ? 'hair' : 'style' + (numeric[k] != null ? numeric[k] : k));
       const src = im.dataUrl || (im.data && im.mimeType ? ('data:' + im.mimeType + ';base64,' + im.data) : '');
       let sub = '';
@@ -1201,6 +1201,9 @@ function normalizeAnalysis(raw) {
       else { const si = Number(String(key).replace('style', '')); sub = (cur.analysis.styles[si] && cur.analysis.styles[si].name) || ''; }
       return { key, label: key === 'hair' ? '헤어 리스타일' : '스타일 ' + (Number(String(key).replace('style', '')) + 1), sub, src, salonLine: null, sampleKey: null };
     }).filter(x => !!x.src);
+    // 서버가 partial:true(3장 중 일부만 성공)를 돌려줄 수 있음 → 실제로 받은 장수를 함께 돌려준다
+    const requested = kind === 'hair' ? 1 : numeric.length;
+    return { items, partial: data.partial === true || items.length < requested, requested, got: items.length };
   }
 
   /* ───────── 데모 이미지 빌더 ───────── */
@@ -1950,22 +1953,27 @@ function normalizeAnalysis(raw) {
     const want = kind === 'pack' ? [0, 1, 2] : (kind === 'trial' ? [0] : ['hair']);
     showBusy(
       kind === 'hair' ? '새 머리스타일을 만들고 있어요' : (kind === 'pack' ? '3가지 스타일을 만들고 있어요' : 'AI 실사 1장을 만들고 있어요'),
-      cur.mode === 'demo' ? '데모 모드: 예시 이미지를 준비하는 중…' : 'Gemini 이미지 모델이 사진을 편집하는 중이에요 (10~30초 걸려요)'
+      cur.mode === 'demo' ? '데모 모드: 예시 이미지를 준비하는 중…' : ('Gemini 이미지 모델이 사진을 편집하는 중이에요' + (kind === 'pack' ? ' (3장이라 1~2분 정도 걸릴 수 있어요)' : ' (10~30초 걸려요)'))
     );
     try {
-      let items;
+      let items, partial = false;
       if (cur.mode === 'demo') {
         await sleep(kind === 'pack' ? 1500 : 900);
         items = await buildDemoImages(cur, want, hairIdx);
       } else {
-        items = await apiTransform(cur, want, hairIdx);
+        const res = await apiTransform(cur, want, hairIdx);
+        items = res.items; partial = !!res.partial;
       }
       if (!items || !items.length) throw new Error('미리보기 이미지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.');
       items.forEach(item => {
         const ex = cur.images.findIndex(x => x.key === item.key);
         if (ex >= 0) cur.images[ex] = item; else cur.images.push(item);
       });
-      if (kind === 'pack') cur.unlockedStyles = [0, 1, 2];
+      if (kind === 'pack') {
+        // 실제로 받은 스타일만 열린 것으로 표시(partial 일 때 빈 탭이 열리지 않게)
+        const gotIdx = items.map(it => Number(String(it.key).replace('style', ''))).filter(n => Number.isFinite(n) && n >= 0 && n < 3);
+        cur.unlockedStyles = Array.from(new Set(cur.unlockedStyles.concat(gotIdx))).sort((a, b) => a - b);
+      }
       if (kind === 'trial') { cur.unlockedStyles = Array.from(new Set(cur.unlockedStyles.concat([0]))); cur.trialUsed = true; markTrialToday(); }
       if (kind === 'hair') { cur.hairUnlocked = true; cur.hairOptionIndex = hairIdx || 0; cur.activeIdx = Math.max(0, cur.images.findIndex(x => x.key === 'hair')); }
       else if (kind === 'pack') cur.activeIdx = Math.max(0, cur.images.findIndex(x => x.key === 'style0'));
@@ -1974,7 +1982,12 @@ function normalizeAnalysis(raw) {
       hideBusy();
       await persistCurrent();
       if (state.screen !== 'preview') go('preview'); else applyScreen();
-      toast(kind === 'trial' ? '실사 1장 체험이 열렸어요!' : (kind === 'pack' ? '3가지 스타일이 열렸어요!' : '새 헤어스타일 1장이 열렸어요!'));
+      const packMissing = kind === 'pack' ? [0, 1, 2].filter(i => !cur.unlockedStyles.includes(i)) : [];
+      if (kind === 'pack' && (partial || packMissing.length)) {
+        toast(cur.unlockedStyles.length + '가지 스타일만 열렸어요 · ' + packMissing.map(i => '스타일 ' + (i + 1)).join(', ') + '은 만들지 못했어요(다시 시도해 주세요)');
+      } else {
+        toast(kind === 'trial' ? '실사 1장 체험이 열렸어요!' : (kind === 'pack' ? '3가지 스타일이 열렸어요!' : '새 헤어스타일 1장이 열렸어요!'));
+      }
     } catch (err) {
       hideBusy();
       state.pendingUnlock = { kind, hairIdx };
