@@ -320,6 +320,8 @@ ul.tips li::before{content:'';position:absolute;left:2px;top:8px;width:6px;heigh
 }
 </style>
 <!-- AI 모드 전환: 실제 서버(server/server.mjs)에 연결하려면 head 끝(style 끝)에 window.STYLE_PRESCRIPTION_API_URL = https://내-서버-주소; 한 줄을 스크립트 태그로 추가하세요. 그대로 두면 데모 모드(외부 요청 없음)로 동작합니다. -->
+<!-- AI 모드 연결 (2026-12-26 · Vertex AI 전환 후): Cloud Run style-prescription-api -->
+<script>window.STYLE_PRESCRIPTION_API_URL='https://style-prescription-api-700345283593.asia-northeast3.run.app';</script>
 </head>
 <body>
 <div id="app">
